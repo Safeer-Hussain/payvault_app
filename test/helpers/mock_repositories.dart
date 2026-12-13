@@ -4,6 +4,7 @@ import 'package:pay_vault/core/platform/biometric_bridge.dart';
 import 'package:pay_vault/core/utils/pdf_document_generator.dart';
 import 'package:pay_vault/data/models/ai_message_model.dart';
 import 'package:pay_vault/domain/entities/contact_entity.dart';
+import 'package:pay_vault/domain/entities/multisig_approval_entity.dart';
 import 'package:pay_vault/domain/entities/savings_vault_entity.dart';
 import 'package:pay_vault/domain/entities/statement_export_entity.dart';
 import 'package:pay_vault/domain/entities/transaction_entity.dart';
@@ -11,6 +12,7 @@ import 'package:pay_vault/domain/entities/virtual_card_entity.dart';
 import 'package:pay_vault/domain/entities/wallet_entity.dart';
 import 'package:pay_vault/domain/repositories/ai_advisor_repository.dart';
 import 'package:pay_vault/domain/repositories/card_repository.dart';
+import 'package:pay_vault/domain/repositories/multisig_repository.dart';
 import 'package:pay_vault/domain/repositories/savings_vault_repository.dart';
 import 'package:pay_vault/domain/repositories/statement_repository.dart';
 import 'package:pay_vault/domain/repositories/subscription_repository.dart';
@@ -323,6 +325,8 @@ class FakeAiAdvisorRepository implements AiAdvisorRepository {
 }
 
 class FakeBiometricBridge extends BiometricBridge {
+  bool shouldAuthenticate = true;
+
   FakeBiometricBridge(super.prefs);
 
   @override
@@ -330,6 +334,17 @@ class FakeBiometricBridge extends BiometricBridge {
     String reason = 'Authorize PayVault Secure Transaction',
     String title = 'Biometric Vault Verification',
   }) async {
+    if (!shouldAuthenticate) {
+      return const BiometricAuthResult(
+        authenticated: false,
+        token: '',
+        timestamp: 1700000000,
+        biometricType: 'FakeEnclaveBiometric',
+        signature: '',
+        errorMessage: 'Biometric authentication cancelled by officer',
+      );
+    }
+
     return const BiometricAuthResult(
       authenticated: true,
       token: 'PV-SEC-ENCLAVE-TEST-TOKEN',
@@ -664,5 +679,167 @@ class FakeSubscriptionRepository implements SubscriptionRepository {
       userEmail: userEmail,
       reason: reason,
     );
+  }
+}
+
+class FakeMultiSigRepository implements MultiSigRepository {
+  final FakeVaultRepository? _vaultRepo;
+  final FakeTransferRepository? _transferRepo;
+
+  FakeMultiSigRepository([this._vaultRepo, this._transferRepo]);
+
+  List<MultiSigApprovalEntity> mockApprovals = [
+    MultiSigApprovalEntity(
+      id: 'msig_01',
+      recipientName: 'Meridian Semiconductor Corp',
+      recipientHandle: 'DE89370400440532013000',
+      currency: 'USD',
+      amount: 7850.00,
+      usdEquivalent: 7850.00,
+      memo: 'Q4 ASIC Hardware Treasury Settlement',
+      primaryOfficerName: 'Safeer Hussain (CFO)',
+      primaryBiometricToken: 'PV-SEC-ENCLAVE-9821A',
+      status: MultiSigApprovalStatus.pendingSecondOfficer,
+      createdAt: DateTime.now()
+          .subtract(const Duration(hours: 2))
+          .millisecondsSinceEpoch,
+    ),
+    MultiSigApprovalEntity(
+      id: 'msig_02',
+      recipientName: 'Stripe Atlas Corporate Treasury',
+      recipientHandle: 'US89PBUS10293847561029',
+      currency: 'USD',
+      amount: 12400.00,
+      usdEquivalent: 12400.00,
+      memo: 'International Payroll Clearing Reserve',
+      primaryOfficerName: 'Safeer Hussain (CFO)',
+      primaryBiometricToken: 'PV-SEC-ENCLAVE-7712B',
+      secondOfficerName: 'Elena Rostova (Treasury Director)',
+      secondOfficerBiometricToken: 'PV-SEC-ENCLAVE-4409C',
+      secondOfficerSignature: 'SHA256withRSA:DualAuthVerified:88A1',
+      status: MultiSigApprovalStatus.approvedAndSettled,
+      createdAt: DateTime.now()
+          .subtract(const Duration(days: 2))
+          .millisecondsSinceEpoch,
+      resolvedAt: DateTime.now()
+          .subtract(const Duration(days: 1))
+          .millisecondsSinceEpoch,
+      settledTransactionId: 'tx_msig_02',
+    ),
+  ];
+
+  @override
+  Future<List<MultiSigApprovalEntity>> getApprovalQueue() async {
+    return List.from(mockApprovals);
+  }
+
+  @override
+  Future<MultiSigApprovalEntity> createPendingApproval({
+    required String recipientName,
+    required String recipientHandle,
+    required String currency,
+    required double amount,
+    required double usdEquivalent,
+    required String memo,
+    required String primaryOfficerName,
+    required String primaryBiometricToken,
+  }) async {
+    final entity = MultiSigApprovalEntity(
+      id: 'msig_${mockApprovals.length + 1}',
+      recipientName: recipientName,
+      recipientHandle: recipientHandle,
+      currency: currency,
+      amount: amount,
+      usdEquivalent: usdEquivalent,
+      memo: memo.isNotEmpty ? memo : 'High-Value Corporate Wire',
+      primaryOfficerName: primaryOfficerName,
+      primaryBiometricToken: primaryBiometricToken,
+      status: MultiSigApprovalStatus.pendingSecondOfficer,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    mockApprovals.insert(0, entity);
+    return entity;
+  }
+
+  @override
+  Future<MultiSigApprovalEntity> approveAndSettleBySecondOfficer({
+    required String approvalId,
+    required String secondOfficerName,
+    required String secondOfficerBiometricToken,
+    required String secondOfficerSignature,
+  }) async {
+    final idx = mockApprovals.indexWhere((a) => a.id == approvalId);
+    if (idx == -1) {
+      throw Exception('Multi-Sig approval not found: $approvalId');
+    }
+    final current = mockApprovals[idx];
+    if (!current.isPending) {
+      throw Exception('Multi-Sig approval already resolved');
+    }
+
+    if (_vaultRepo != null) {
+      final wallet = await _vaultRepo.getWalletByCurrency(current.currency);
+      if (wallet == null || wallet.balance < current.amount) {
+        throw Exception('Insufficient balance in ${current.currency} vault');
+      }
+      await _vaultRepo.updateWalletBalance(
+        current.currency,
+        wallet.balance - current.amount,
+      );
+    }
+
+    final txId = 'tx_msig_${DateTime.now().microsecondsSinceEpoch}';
+    if (_transferRepo != null) {
+      _transferRepo.mockTransactions.insert(
+        0,
+        TransactionEntity(
+          id: txId,
+          title: 'Multi-Sig Wire: ${current.recipientName}',
+          subtitle: '${current.memo} • Co-signed by $secondOfficerName',
+          amount: current.amount,
+          currency: current.currency,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          category: 'Investment',
+          status: 'Completed',
+          type: 'debit',
+          referenceId: 'MSIG-TEST',
+        ),
+      );
+    }
+
+    final updated = current.copyWith(
+      secondOfficerName: secondOfficerName,
+      secondOfficerBiometricToken: secondOfficerBiometricToken,
+      secondOfficerSignature: secondOfficerSignature,
+      status: MultiSigApprovalStatus.approvedAndSettled,
+      resolvedAt: DateTime.now().millisecondsSinceEpoch,
+      settledTransactionId: txId,
+    );
+    mockApprovals[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<MultiSigApprovalEntity> rejectApproval({
+    required String approvalId,
+    required String secondOfficerName,
+    required String reason,
+  }) async {
+    final idx = mockApprovals.indexWhere((a) => a.id == approvalId);
+    if (idx == -1) {
+      throw Exception('Multi-Sig approval not found: $approvalId');
+    }
+    final current = mockApprovals[idx];
+    if (!current.isPending) {
+      throw Exception('Multi-Sig approval already resolved');
+    }
+    final updated = current.copyWith(
+      secondOfficerName: secondOfficerName,
+      rejectionReason: reason,
+      status: MultiSigApprovalStatus.rejected,
+      resolvedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    mockApprovals[idx] = updated;
+    return updated;
   }
 }

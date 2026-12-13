@@ -21,7 +21,7 @@ This backlog defines 25 production engineering sprints for PayVault. Each sprint
   - Add one-tap subscription freeze and vendor cancellation notice generator.
   - Provide unit tests validating recurring billing detection logic.
 
-- [ ] **Sprint 4: Multi-Sig Business Account Approval Flow**
+- [x] **Sprint 4: Multi-Sig Business Account Approval Flow**
   - Add dual-authorization requirement for transfers exceeding $5,000.
   - Implement pending approval queue with biometric signing by second officer.
   - Deliver widget and unit tests for approval states.

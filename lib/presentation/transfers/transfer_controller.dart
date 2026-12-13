@@ -8,8 +8,12 @@ import '../../core/platform/biometric_bridge.dart';
 import '../../core/utils/app_feedback.dart';
 import '../../domain/entities/contact_entity.dart';
 import '../../domain/entities/wallet_entity.dart';
+import '../../domain/repositories/multisig_repository.dart';
 import '../../domain/repositories/transfer_repository.dart';
 import '../../domain/repositories/vault_repository.dart';
+import '../analytics_ledger/ledger_controller.dart';
+import '../vault/vault_controller.dart';
+import 'multisig_controller.dart';
 
 class SplitParticipant {
   final ContactEntity contact;
@@ -28,13 +32,15 @@ class TransferController extends GetxController
   final TransferRepository _transferRepository;
   final VaultRepository _vaultRepository;
   final BiometricBridge _biometricBridge;
+  final MultiSigRepository? _multiSigRepository;
   final Uuid _uuid = const Uuid();
 
   TransferController(
     this._transferRepository,
     this._vaultRepository,
-    this._biometricBridge,
-  );
+    this._biometricBridge, [
+    this._multiSigRepository,
+  ]);
 
   TabController? _tabController;
   TabController get tabController => _tabController!;
@@ -51,6 +57,7 @@ class TransferController extends GetxController
   final TextEditingController memoController = TextEditingController();
   final RxString selectedCurrency = 'USD'.obs;
   final Rx<ContactEntity?> selectedContact = Rx<ContactEntity?>(null);
+  final RxBool lastSubmissionQueuedForMultiSig = false.obs;
 
   // Split Bill State
   final TextEditingController billTotalController = TextEditingController(
@@ -66,7 +73,7 @@ class TransferController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    tabController = TabController(length: 3, vsync: this);
+    tabController = TabController(length: 4, vsync: this);
     loadData();
     generateDynamicMerchantQr();
   }
@@ -110,10 +117,27 @@ class TransferController extends GetxController
     update();
   }
 
+  double usdEquivalentFor(double amount, [String? currency]) {
+    final targetCurrency = currency ?? selectedCurrency.value;
+    final wallet = wallets.firstWhereOrNull(
+      (w) => w.currency == targetCurrency,
+    );
+    final rate = wallet?.exchangeRateToUsd ?? 1.0;
+    return amount * rate;
+  }
+
+  bool requiresDualAuthorization(double amount, [String? currency]) {
+    if (amount <= 0) return false;
+    return MultiSigRepository.requiresDualAuthorization(
+      usdEquivalentFor(amount, currency),
+    );
+  }
+
   Future<bool> executeP2PTransfer() async {
     final recipient = recipientController.text.trim();
     final amountText = amountController.text.trim();
     final memo = memoController.text.trim();
+    lastSubmissionQueuedForMultiSig.value = false;
 
     if (recipient.isEmpty) {
       AppFeedback.showError(
@@ -146,9 +170,57 @@ class TransferController extends GetxController
       return false;
     }
 
+    final usdEquivalent = amount * wallet.exchangeRateToUsd;
+    final needsDualAuth = MultiSigRepository.requiresDualAuthorization(
+      usdEquivalent,
+    );
+
     isProcessingTransfer.value = true;
     try {
-      // Hardware Biometric Verification
+      if (needsDualAuth && _multiSigRepository != null) {
+        final authResult = await _biometricBridge.authenticate(
+          title: 'Officer 1 Multi-Sig Signing',
+          reason:
+              'Initiate dual-authorization wire of $amount ${selectedCurrency.value} (~\$${usdEquivalent.toStringAsFixed(2)} USD) to $recipient',
+        );
+
+        if (!authResult.authenticated) {
+          AppFeedback.showError(
+            message:
+                'Primary officer biometric verification failed or cancelled',
+          );
+          return false;
+        }
+
+        await _multiSigRepository.createPendingApproval(
+          recipientName: selectedContact.value?.name ?? recipient,
+          recipientHandle: recipient,
+          currency: selectedCurrency.value,
+          amount: amount,
+          usdEquivalent: usdEquivalent,
+          memo: memo,
+          primaryOfficerName: 'Safeer Hussain (CFO)',
+          primaryBiometricToken: authResult.token,
+        );
+
+        lastSubmissionQueuedForMultiSig.value = true;
+        if (Get.isRegistered<MultiSigController>()) {
+          await Get.find<MultiSigController>().loadApprovals();
+        }
+
+        amountController.clear();
+        memoController.clear();
+        recipientController.clear();
+        selectedContact.value = null;
+
+        AppFeedback.showWarning(
+          title: 'Dual-Authorization Required',
+          message: 'Transfer exceeds \$5,000 USD threshold. Queued for Second Officer biometric signing.',
+        );
+        return true;
+      }
+
+      // Standard Single-Officer Hardware Biometric Verification
       final authResult = await _biometricBridge.authenticate(
         title: 'Authorize P2P Settlement',
         reason:
@@ -172,6 +244,13 @@ class TransferController extends GetxController
       );
 
       await loadData();
+      if (Get.isRegistered<VaultController>()) {
+        await Get.find<VaultController>().loadVaultData();
+      }
+      if (Get.isRegistered<LedgerController>()) {
+        await Get.find<LedgerController>().loadTransactions();
+      }
+
       amountController.clear();
       memoController.clear();
       recipientController.clear();

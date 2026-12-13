@@ -134,6 +134,28 @@ class AppDatabase {
         cancellationReason TEXT
       )
     ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS multisig_approvals (
+        id TEXT PRIMARY KEY,
+        recipientName TEXT NOT NULL,
+        recipientHandle TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        amount REAL NOT NULL,
+        usdEquivalent REAL NOT NULL,
+        memo TEXT NOT NULL,
+        primaryOfficerName TEXT NOT NULL,
+        primaryBiometricToken TEXT NOT NULL,
+        secondOfficerName TEXT,
+        secondOfficerBiometricToken TEXT,
+        secondOfficerSignature TEXT,
+        rejectionReason TEXT,
+        status TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        resolvedAt INTEGER,
+        settledTransactionId TEXT
+      )
+    ''');
   }
 
   static Future<void> seedInitialData(Database db) async {
@@ -449,6 +471,91 @@ class AppDatabase {
       savingsVault,
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+
+    await ensureMultiSigInitialized(db);
+  }
+
+  static Future<void> ensureMultiSigInitialized(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS multisig_approvals (
+        id TEXT PRIMARY KEY,
+        recipientName TEXT NOT NULL,
+        recipientHandle TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        amount REAL NOT NULL,
+        usdEquivalent REAL NOT NULL,
+        memo TEXT NOT NULL,
+        primaryOfficerName TEXT NOT NULL,
+        primaryBiometricToken TEXT NOT NULL,
+        secondOfficerName TEXT,
+        secondOfficerBiometricToken TEXT,
+        secondOfficerSignature TEXT,
+        rejectionReason TEXT,
+        status TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        resolvedAt INTEGER,
+        settledTransactionId TEXT
+      )
+    ''');
+
+    final existingApprovals = await db.query('multisig_approvals', limit: 1);
+    if (existingApprovals.isEmpty) {
+      final now = DateTime.now();
+      final seeded = [
+        {
+          'id': 'msig_01',
+          'recipientName': 'Meridian Semiconductor Corp',
+          'recipientHandle': 'DE89370400440532013000',
+          'currency': 'USD',
+          'amount': 7850.00,
+          'usdEquivalent': 7850.00,
+          'memo': 'Q4 ASIC Hardware Treasury Settlement',
+          'primaryOfficerName': 'Safeer Hussain (CFO)',
+          'primaryBiometricToken': 'PV-SEC-ENCLAVE-9821A',
+          'secondOfficerName': null,
+          'secondOfficerBiometricToken': null,
+          'secondOfficerSignature': null,
+          'rejectionReason': null,
+          'status': 'pendingSecondOfficer',
+          'createdAt': now
+              .subtract(const Duration(hours: 2))
+              .millisecondsSinceEpoch,
+          'resolvedAt': null,
+          'settledTransactionId': null,
+        },
+        {
+          'id': 'msig_02',
+          'recipientName': 'Stripe Atlas Corporate Treasury',
+          'recipientHandle': 'US89PBUS10293847561029',
+          'currency': 'USD',
+          'amount': 12400.00,
+          'usdEquivalent': 12400.00,
+          'memo': 'International Payroll Clearing Reserve',
+          'primaryOfficerName': 'Safeer Hussain (CFO)',
+          'primaryBiometricToken': 'PV-SEC-ENCLAVE-7712B',
+          'secondOfficerName': 'Elena Rostova (Treasury Director)',
+          'secondOfficerBiometricToken': 'PV-SEC-ENCLAVE-4409C',
+          'secondOfficerSignature': 'SHA256withRSA:DualAuthVerified:88A1',
+          'rejectionReason': null,
+          'status': 'approvedAndSettled',
+          'createdAt': now
+              .subtract(const Duration(days: 2))
+              .millisecondsSinceEpoch,
+          'resolvedAt': now
+              .subtract(const Duration(days: 2))
+              .add(const Duration(minutes: 18))
+              .millisecondsSinceEpoch,
+          'settledTransactionId': 'tx_msig_02',
+        },
+      ];
+      for (final item in seeded) {
+        await db.insert(
+          'multisig_approvals',
+          item,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    }
   }
 
   static Future<void> ensureSavingsVaultInitialized(Database db) async {
@@ -483,6 +590,28 @@ class AppDatabase {
         accountReference TEXT NOT NULL,
         cancellationNotice TEXT,
         cancellationReason TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS multisig_approvals (
+        id TEXT PRIMARY KEY,
+        recipientName TEXT NOT NULL,
+        recipientHandle TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        amount REAL NOT NULL,
+        usdEquivalent REAL NOT NULL,
+        memo TEXT NOT NULL,
+        primaryOfficerName TEXT NOT NULL,
+        primaryBiometricToken TEXT NOT NULL,
+        secondOfficerName TEXT,
+        secondOfficerBiometricToken TEXT,
+        secondOfficerSignature TEXT,
+        rejectionReason TEXT,
+        status TEXT NOT NULL,
+        createdAt INTEGER NOT NULL,
+        resolvedAt INTEGER,
+        settledTransactionId TEXT
       )
     ''');
 
@@ -628,6 +757,7 @@ class AppDatabase {
     await db.execute('DELETE FROM ai_messages');
     await db.execute('DELETE FROM savings_vaults');
     await db.execute('DELETE FROM subscriptions');
+    await db.execute('DELETE FROM multisig_approvals');
     await seedInitialData(db);
   }
 }

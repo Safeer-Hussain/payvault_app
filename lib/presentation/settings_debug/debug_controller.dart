@@ -8,6 +8,8 @@ import '../../domain/repositories/vault_repository.dart';
 import '../vault/vault_controller.dart';
 import '../cards/card_studio_controller.dart';
 import '../analytics_ledger/ledger_controller.dart';
+import '../transfers/multisig_controller.dart';
+import '../transfers/transfer_controller.dart';
 
 class DebugController extends GetxController {
   final SharedPreferences _prefs;
@@ -81,6 +83,12 @@ class DebugController extends GetxController {
       if (Get.isRegistered<LedgerController>()) {
         await Get.find<LedgerController>().loadTransactions();
       }
+      if (Get.isRegistered<TransferController>()) {
+        await Get.find<TransferController>().loadData();
+      }
+      if (Get.isRegistered<MultiSigController>()) {
+        await Get.find<MultiSigController>().loadApprovals();
+      }
       AppFeedback.showSuccess(
         title: 'Inbound Wire Injected',
         message:
@@ -102,6 +110,12 @@ class DebugController extends GetxController {
       }
       if (Get.isRegistered<LedgerController>()) {
         await Get.find<LedgerController>().loadTransactions();
+      }
+      if (Get.isRegistered<TransferController>()) {
+        await Get.find<TransferController>().loadData();
+      }
+      if (Get.isRegistered<MultiSigController>()) {
+        await Get.find<MultiSigController>().loadApprovals();
       }
       AppFeedback.showSuccess(
         title: 'Database Re-seeded',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../multisig_controller.dart';
 import '../transfer_controller.dart';
 
 class P2pTransferTab extends StatelessWidget {
@@ -18,6 +19,65 @@ class P2pTransferTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (Get.isRegistered<MultiSigController>())
+            Obx(() {
+              final multiSig = Get.find<MultiSigController>();
+              if (multiSig.pendingCount == 0) {
+                return const SizedBox.shrink();
+              }
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.tertiary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: colorScheme.tertiary.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.shield_outlined,
+                      color: colorScheme.tertiary,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${multiSig.pendingCount} Business Transfer${multiSig.pendingCount > 1 ? 's' : ''} Awaiting Second Officer Co-Sign',
+                        style: TextStyle(
+                          color: colorScheme.onSurface,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: colorScheme.tertiary,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => controller.tabController.animateTo(3),
+                      child: const Text(
+                        'Review Queue',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+
           // 1. Recent Payees Horizontal List
           Text(
             'VERIFIED PAYEES',
@@ -246,53 +306,114 @@ class P2pTransferTab extends StatelessWidget {
                     final enteredAmount =
                         double.tryParse(value.text.trim()) ?? 0.0;
                     if (enteredAmount <= 0.0) return const SizedBox.shrink();
-                    final ceil = enteredAmount.ceilToDouble();
-                    final diff = ceil > enteredAmount
-                        ? (ceil - enteredAmount)
-                        : 0.0;
-                    if (diff == 0.0) return const SizedBox.shrink();
-                    final roundupStr = diff.toStringAsFixed(2);
-                    final totalRoundedStr = ceil.toStringAsFixed(2);
 
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primary.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: colorScheme.primary.withValues(alpha: 0.25),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.savings_outlined,
-                              size: 14,
-                              color: colorScheme.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'Auto-Roundup: +\$$roundupStr to High-Yield Vault (Total: \$$totalRoundedStr)',
-                                style: TextStyle(
-                                  color: colorScheme.primary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
+                    return Obx(() {
+                      final curr = controller.selectedCurrency.value;
+                      final needsMultiSig = controller
+                          .requiresDualAuthorization(enteredAmount, curr);
+                      final usdEq = controller.usdEquivalentFor(
+                        enteredAmount,
+                        curr,
+                      );
+
+                      final ceil = enteredAmount.ceilToDouble();
+                      final diff = ceil > enteredAmount
+                          ? (ceil - enteredAmount)
+                          : 0.0;
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (diff > 0.0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                decoration: BoxDecoration(
+                                  color: colorScheme.primary.withValues(
+                                    alpha: 0.08,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: colorScheme.primary.withValues(
+                                      alpha: 0.25,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.savings_outlined,
+                                      size: 14,
+                                      color: colorScheme.primary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'Auto-Roundup: +\$${diff.toStringAsFixed(2)} to High-Yield Vault (Total: \$${ceil.toStringAsFixed(2)})',
+                                        style: TextStyle(
+                                          color: colorScheme.primary,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    );
+                          if (needsMultiSig)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.tertiary.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: colorScheme.tertiary.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.verified_user_outlined,
+                                      size: 16,
+                                      color: colorScheme.tertiary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Dual-Authorization Required: ~\$${usdEq.toStringAsFixed(0)} USD exceeds \$5,000 limit and requires Second Officer co-sign.',
+                                        style: TextStyle(
+                                          color: colorScheme.onSurface,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    });
                   },
                 ),
                 const SizedBox(height: 14),
@@ -338,45 +459,63 @@ class P2pTransferTab extends StatelessWidget {
                 const SizedBox(height: 20),
 
                 // Biometric Confirmation Action
-                Obx(
-                  () => SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colorScheme.primary,
-                        foregroundColor: colorScheme.onPrimary,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      icon: controller.isProcessingTransfer.value
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  colorScheme.onPrimary,
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller.amountController,
+                  builder: (context, value, _) {
+                    final enteredAmount =
+                        double.tryParse(value.text.trim()) ?? 0.0;
+                    return Obx(() {
+                      final needsMultiSig = controller
+                          .requiresDualAuthorization(enteredAmount);
+                      final isProcessing =
+                          controller.isProcessingTransfer.value;
+                      return SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: colorScheme.primary,
+                            foregroundColor: colorScheme.onPrimary,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          icon: isProcessing
+                              ? SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      colorScheme.onPrimary,
+                                    ),
+                                  ),
+                                )
+                              : Icon(
+                                  needsMultiSig
+                                      ? Icons.verified_user_outlined
+                                      : Icons.fingerprint_rounded,
+                                  size: 20,
                                 ),
-                              ),
-                            )
-                          : const Icon(Icons.fingerprint_rounded, size: 20),
-                      label: Text(
-                        controller.isProcessingTransfer.value
-                            ? 'Authorizing KeyStore...'
-                            : 'Confirm & Sign Transfer',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                          label: Text(
+                            isProcessing
+                                ? 'Authorizing KeyStore...'
+                                : needsMultiSig
+                                ? 'Queue for Multi-Sig Co-Sign'
+                                : 'Confirm & Sign Transfer',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: isProcessing
+                              ? null
+                              : () => controller.executeP2PTransfer(),
                         ),
-                      ),
-                      onPressed: controller.isProcessingTransfer.value
-                          ? null
-                          : () => controller.executeP2PTransfer(),
-                    ),
-                  ),
+                      );
+                    });
+                  },
                 ),
               ],
             ),

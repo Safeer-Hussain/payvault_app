@@ -5,6 +5,21 @@ All notable changes to the PayVault platform will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2+3] - 2026-12-13
+
+### Added
+- **Multi-Sig Business Account Approval Flow (Sprint 4)**:
+  - Dual-authorization threshold enforcement (`MultiSigRepository.requiresDualAuthorization`) routing transfers exceeding $5,000 USD equivalent into a pending Second Officer queue.
+  - Persistent SQLite approval queue (`multisig_approvals` table) tracking Signer 1 and Signer 2 biometric tokens, hardware signatures, and compliance rejection metadata.
+  - Dedicated `MultiSigApprovalTab` in `TransferView` with Second Officer selector, status filters, biometric co-sign settlement flow, and compliance rejection dialog safe on 800x360dp landscape viewports.
+  - Dynamic threshold alert banner and co-sign queue shortcut integrated into `P2pTransferTab`.
+  - Automated unit and widget test suites (`test/unit/multisig_approval_test.dart`, `test/widget/adaptive_shell_test.dart`) verifying threshold enforcement, approval, biometric failure guards, and rejection states.
+
+### Changed
+- Incremented application version from `1.0.1+2` to `1.0.2+3`.
+
+---
+
 ## [1.0.1+2] - 2026-11-18
 
 ### Added

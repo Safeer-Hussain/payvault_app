@@ -7,6 +7,7 @@ import 'package:pay_vault/core/theme/theme_controller.dart';
 import 'package:pay_vault/presentation/adaptive_scaffold.dart';
 import 'package:pay_vault/presentation/vault/vault_controller.dart';
 import 'package:pay_vault/presentation/cards/card_studio_controller.dart';
+import 'package:pay_vault/presentation/transfers/multisig_controller.dart';
 import 'package:pay_vault/presentation/transfers/transfer_controller.dart';
 import 'package:pay_vault/presentation/ai_advisor/ai_advisor_controller.dart';
 import 'package:pay_vault/presentation/analytics_ledger/ledger_controller.dart';
@@ -31,6 +32,7 @@ void main() {
     final fakeAi = FakeAiAdvisorRepository();
     final fakeBiometric = FakeBiometricBridge(prefs);
     final fakeStatement = FakeStatementRepository();
+    final fakeMultiSig = FakeMultiSigRepository(fakeVault, fakeTransfer);
 
     Get.put(ThemeController(prefs), permanent: true);
     final vaultController = Get.put(
@@ -40,9 +42,14 @@ void main() {
     await vaultController.loadVaultData();
     Get.put(CardStudioController(fakeCard, fakeBiometric), permanent: true);
     Get.put(
-      TransferController(fakeTransfer, fakeVault, fakeBiometric),
+      TransferController(fakeTransfer, fakeVault, fakeBiometric, fakeMultiSig),
       permanent: true,
     );
+    final multiSigController = Get.put(
+      MultiSigController(fakeMultiSig, fakeBiometric),
+      permanent: true,
+    );
+    await multiSigController.loadApprovals();
     Get.put(
       AiAdvisorController(fakeAi, fakeVault, fakeTransfer),
       permanent: true,
@@ -298,6 +305,102 @@ void main() {
         await tester.tap(find.text('Transmit & Cancel Mandate'));
         await tester.pumpAndSettle();
 
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Displays Dual-Auth warning above \$5,000 and processes Multi-Sig co-sign in Approval Queue',
+      (tester) async {
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const AdaptiveScaffold(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to Transfers tab (index 2)
+        await tester.tap(find.byIcon(Icons.swap_horizontal_circle_outlined));
+        await tester.pumpAndSettle();
+        expect(find.text('SETTLEMENT ENGINE'), findsOneWidget);
+
+        // Verify pending banner in P2P Transfer tab
+        expect(
+          find.text('1 Business Transfer Awaiting Second Officer Co-Sign'),
+          findsOneWidget,
+        );
+
+        // Enter amount > $5,000 into P2P amount input and verify warning + CTA text update
+        final amountField = find.widgetWithText(TextField, '0.00');
+        expect(amountField, findsOneWidget);
+        await tester.enterText(amountField, '6500');
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Dual-Authorization Required:'),
+          findsOneWidget,
+        );
+        expect(find.text('Queue for Multi-Sig Co-Sign'), findsOneWidget);
+
+        // Navigate directly to Multi-Sig tab
+        await tester.tap(find.text('Multi-Sig'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('MULTI-SIG TREASURY GOVERNANCE'), findsOneWidget);
+        expect(find.text('Meridian Semiconductor Corp'), findsOneWidget);
+        expect(find.text('AWAITING CO-SIGNER'), findsOneWidget);
+
+        // Tap Co-Sign & Settle as Second Officer
+        final coSignBtn = find.widgetWithText(
+          ElevatedButton,
+          'Co-Sign & Settle',
+        );
+        expect(coSignBtn, findsOneWidget);
+        await tester.tap(coSignBtn);
+        await tester.pumpAndSettle();
+
+        // Verify transitioned state to DUAL-AUTH SETTLED
+        expect(find.text('AWAITING CO-SIGNER'), findsNothing);
+        expect(find.text('DUAL-AUTH SETTLED'), findsNWidgets(2));
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Multi-Sig Approval Queue renders cleanly on 800x360 landscape viewport with zero overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const AdaptiveScaffold(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.swap_horizontal_circle_outlined));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Multi-Sig'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('MULTI-SIG TREASURY GOVERNANCE'), findsOneWidget);
+        expect(find.text('Meridian Semiconductor Corp'), findsOneWidget);
+
+        // Open Reject dialog on landscape and reject transfer cleanly
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Reject'));
+        await tester.pumpAndSettle();
+        expect(find.text('Reject Multi-Sig Transfer'), findsOneWidget);
+
+        await tester.tap(find.text('Confirm Rejection'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('REJECTED BY OFFICER'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
