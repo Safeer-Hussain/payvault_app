@@ -5,6 +5,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/utils/app_feedback.dart';
 import '../../data/datasources/local_database.dart';
 import '../../domain/repositories/vault_repository.dart';
+import '../vault/cold_storage_controller.dart';
 import '../vault/vault_controller.dart';
 import '../cards/card_studio_controller.dart';
 import '../analytics_ledger/ledger_controller.dart';
@@ -89,6 +90,9 @@ class DebugController extends GetxController {
       if (Get.isRegistered<MultiSigController>()) {
         await Get.find<MultiSigController>().loadApprovals();
       }
+      if (Get.isRegistered<ColdStorageController>()) {
+        await Get.find<ColdStorageController>().loadBridgeData();
+      }
       AppFeedback.showSuccess(
         title: 'Inbound Wire Injected',
         message:
@@ -116,6 +120,9 @@ class DebugController extends GetxController {
       }
       if (Get.isRegistered<MultiSigController>()) {
         await Get.find<MultiSigController>().loadApprovals();
+      }
+      if (Get.isRegistered<ColdStorageController>()) {
+        await Get.find<ColdStorageController>().loadBridgeData();
       }
       AppFeedback.showSuccess(
         title: 'Database Re-seeded',

@@ -5,6 +5,7 @@ import 'vault_controller.dart';
 import 'widgets/multi_currency_carousel.dart';
 import 'widgets/quick_actions_hub.dart';
 import 'widgets/cash_flow_chart.dart';
+import 'widgets/cold_storage_bridge_card.dart';
 import 'widgets/spare_change_vault_card.dart';
 import '../adaptive_scaffold.dart';
 
@@ -64,6 +65,8 @@ class VaultView extends StatelessWidget {
           const SizedBox(height: 16),
           const SpareChangeVaultCard(),
           const SizedBox(height: 16),
+          const ColdStorageBridgeCard(),
+          const SizedBox(height: 16),
           const CashFlowChart(),
           const SizedBox(height: 20),
           _buildRecentTransactionsHeader(context, colorScheme),
@@ -98,6 +101,8 @@ class VaultView extends StatelessWidget {
                 QuickActionsHub(),
                 SizedBox(height: 12),
                 SpareChangeVaultCard(),
+                SizedBox(height: 12),
+                ColdStorageBridgeCard(),
                 SizedBox(height: 80),
               ],
             ),

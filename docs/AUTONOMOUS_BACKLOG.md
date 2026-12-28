@@ -26,7 +26,7 @@ This backlog defines 25 production engineering sprints for PayVault. Each sprint
   - Implement pending approval queue with biometric signing by second officer.
   - Deliver widget and unit tests for approval states.
 
-- [ ] **Sprint 5: Cryptocurrency Cold-Storage Bridge Simulator**
+- [x] **Sprint 5: Cryptocurrency Cold-Storage Bridge Simulator**
   - Integrate BTC/ETH/USDC read-only balance tracking bridge.
   - Simulate hardware wallet public key derivation and offline signing.
   - Provide conversion calculator between crypto and fiat vaults.

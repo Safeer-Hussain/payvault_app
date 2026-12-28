@@ -5,6 +5,7 @@ import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/crypto/cold_storage_crypto_service.dart';
 
 class AppDatabase {
   static Database? _database;
@@ -154,6 +155,38 @@ class AppDatabase {
         createdAt INTEGER NOT NULL,
         resolvedAt INTEGER,
         settledTransactionId TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS crypto_cold_assets (
+        id TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        network TEXT NOT NULL,
+        derivationPath TEXT NOT NULL,
+        extendedPublicKey TEXT NOT NULL,
+        depositAddress TEXT NOT NULL,
+        balance REAL NOT NULL,
+        priceUsd REAL NOT NULL,
+        change24hPercent REAL NOT NULL,
+        lastSyncedAt INTEGER NOT NULL,
+        isReadOnly INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cold_storage_signatures (
+        id TEXT PRIMARY KEY,
+        assetSymbol TEXT NOT NULL,
+        derivationPath TEXT NOT NULL,
+        publicKey TEXT NOT NULL,
+        payloadDigest TEXT NOT NULL,
+        offlineSignature TEXT NOT NULL,
+        airGapQrPayload TEXT NOT NULL,
+        signedAt INTEGER NOT NULL,
+        payloadType TEXT NOT NULL,
+        memo TEXT NOT NULL
       )
     ''');
   }
@@ -473,6 +506,136 @@ class AppDatabase {
     );
 
     await ensureMultiSigInitialized(db);
+    await ensureColdStorageInitialized(db);
+  }
+
+  static Future<void> ensureColdStorageInitialized(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS crypto_cold_assets (
+        id TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        network TEXT NOT NULL,
+        derivationPath TEXT NOT NULL,
+        extendedPublicKey TEXT NOT NULL,
+        depositAddress TEXT NOT NULL,
+        balance REAL NOT NULL,
+        priceUsd REAL NOT NULL,
+        change24hPercent REAL NOT NULL,
+        lastSyncedAt INTEGER NOT NULL,
+        isReadOnly INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cold_storage_signatures (
+        id TEXT PRIMARY KEY,
+        assetSymbol TEXT NOT NULL,
+        derivationPath TEXT NOT NULL,
+        publicKey TEXT NOT NULL,
+        payloadDigest TEXT NOT NULL,
+        offlineSignature TEXT NOT NULL,
+        airGapQrPayload TEXT NOT NULL,
+        signedAt INTEGER NOT NULL,
+        payloadType TEXT NOT NULL,
+        memo TEXT NOT NULL
+      )
+    ''');
+
+    final existingAssets = await db.query('crypto_cold_assets', limit: 1);
+    if (existingAssets.isEmpty) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final btcKey = ColdStorageCryptoService.derivePublicKey(
+        symbol: 'BTC',
+        derivationPath: "m/84'/0'/0'/0/0",
+      );
+      final ethKey = ColdStorageCryptoService.derivePublicKey(
+        symbol: 'ETH',
+        derivationPath: "m/44'/60'/0'/0/0",
+      );
+      final usdcKey = ColdStorageCryptoService.derivePublicKey(
+        symbol: 'USDC',
+        derivationPath: "m/44'/60'/0'/0/1",
+      );
+
+      final seededAssets = [
+        {
+          'id': 'cs_btc',
+          'symbol': 'BTC',
+          'name': 'Bitcoin',
+          'network': 'Bitcoin Mainnet (SegWit)',
+          'derivationPath': btcKey.derivationPath,
+          'extendedPublicKey': btcKey.extendedPublicKey,
+          'depositAddress': btcKey.depositAddress,
+          'balance': 1.4250,
+          'priceUsd': 96420.00,
+          'change24hPercent': 2.84,
+          'lastSyncedAt': nowMs,
+          'isReadOnly': 1,
+        },
+        {
+          'id': 'cs_eth',
+          'symbol': 'ETH',
+          'name': 'Ethereum',
+          'network': 'Ethereum Mainnet (ERC-20)',
+          'derivationPath': ethKey.derivationPath,
+          'extendedPublicKey': ethKey.extendedPublicKey,
+          'depositAddress': ethKey.depositAddress,
+          'balance': 18.5000,
+          'priceUsd': 3480.00,
+          'change24hPercent': 1.62,
+          'lastSyncedAt': nowMs,
+          'isReadOnly': 1,
+        },
+        {
+          'id': 'cs_usdc',
+          'symbol': 'USDC',
+          'name': 'USD Coin',
+          'network': 'Ethereum / Base Reserve',
+          'derivationPath': usdcKey.derivationPath,
+          'extendedPublicKey': usdcKey.extendedPublicKey,
+          'depositAddress': usdcKey.depositAddress,
+          'balance': 42500.00,
+          'priceUsd': 1.00,
+          'change24hPercent': 0.01,
+          'lastSyncedAt': nowMs,
+          'isReadOnly': 1,
+        },
+      ];
+
+      for (final asset in seededAssets) {
+        await db.insert(
+          'crypto_cold_assets',
+          asset,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+
+      final digest = ColdStorageCryptoService.computePayloadDigest(
+        'Treasury Cold Vault Quarterly Attestation Q4',
+      );
+      final signed = ColdStorageCryptoService.signAirGappedPayload(
+        assetSymbol: 'BTC',
+        derivationPath: btcKey.derivationPath,
+        publicKey: btcKey.extendedPublicKey,
+        payloadDigest: digest,
+        enclaveAuthToken: 'PV-SEC-ENCLAVE-INIT-SEED',
+        signedAtEpochMs: nowMs,
+      );
+
+      await db.insert('cold_storage_signatures', {
+        'id': 'csig_seed_01',
+        'assetSymbol': 'BTC',
+        'derivationPath': btcKey.derivationPath,
+        'publicKey': btcKey.extendedPublicKey,
+        'payloadDigest': digest,
+        'offlineSignature': signed.signature,
+        'airGapQrPayload': signed.qrPayload,
+        'signedAt': nowMs,
+        'payloadType': 'addressOwnership',
+        'memo': 'Treasury Cold Vault Quarterly Attestation Q4',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   static Future<void> ensureMultiSigInitialized(Database db) async {
@@ -758,6 +921,8 @@ class AppDatabase {
     await db.execute('DELETE FROM savings_vaults');
     await db.execute('DELETE FROM subscriptions');
     await db.execute('DELETE FROM multisig_approvals');
+    await db.execute('DELETE FROM crypto_cold_assets');
+    await db.execute('DELETE FROM cold_storage_signatures');
     await seedInitialData(db);
   }
 }

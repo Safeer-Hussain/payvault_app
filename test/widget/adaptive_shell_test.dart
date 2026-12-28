@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pay_vault/core/theme/app_theme.dart';
 import 'package:pay_vault/core/theme/theme_controller.dart';
 import 'package:pay_vault/presentation/adaptive_scaffold.dart';
+import 'package:pay_vault/presentation/vault/cold_storage_controller.dart';
 import 'package:pay_vault/presentation/vault/vault_controller.dart';
 import 'package:pay_vault/presentation/cards/card_studio_controller.dart';
 import 'package:pay_vault/presentation/transfers/multisig_controller.dart';
@@ -33,6 +34,7 @@ void main() {
     final fakeBiometric = FakeBiometricBridge(prefs);
     final fakeStatement = FakeStatementRepository();
     final fakeMultiSig = FakeMultiSigRepository(fakeVault, fakeTransfer);
+    final fakeColdStorage = FakeColdStorageRepository();
 
     Get.put(ThemeController(prefs), permanent: true);
     final vaultController = Get.put(
@@ -40,6 +42,11 @@ void main() {
       permanent: true,
     );
     await vaultController.loadVaultData();
+    final coldStorageController = Get.put(
+      ColdStorageController(fakeColdStorage, fakeVault, fakeBiometric),
+      permanent: true,
+    );
+    await coldStorageController.loadBridgeData();
     Get.put(CardStudioController(fakeCard, fakeBiometric), permanent: true);
     Get.put(
       TransferController(fakeTransfer, fakeVault, fakeBiometric, fakeMultiSig),
@@ -401,6 +408,104 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('REJECTED BY OFFICER'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Opens Cold-Storage Bridge Sheet, derives key, signs offline, and converts crypto to fiat',
+      (tester) async {
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const AdaptiveScaffold(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Cold-Storage Crypto Bridge'), findsOneWidget);
+        expect(find.text('WATCH-ONLY'), findsOneWidget);
+
+        final openBtn = find.widgetWithText(ElevatedButton, 'Open Bridge');
+        await tester.ensureVisible(openBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(openBtn);
+        await tester.pumpAndSettle();
+
+        // Balances tab
+        expect(find.text('Cold-Storage Bridge'), findsOneWidget);
+        expect(find.text('Bitcoin'), findsOneWidget);
+        expect(find.text('Ethereum'), findsOneWidget);
+        expect(find.text('USD Coin'), findsOneWidget);
+
+        // Key & Sign tab
+        await tester.tap(find.text('Key & Sign'));
+        await tester.pumpAndSettle();
+        expect(find.text("m/84'/0'/0'/0/0"), findsOneWidget);
+
+        final deriveBtn = find.widgetWithText(
+          ElevatedButton,
+          'Derive Next Key',
+        );
+        await tester.ensureVisible(deriveBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(deriveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text("m/84'/0'/0'/0/1"), findsOneWidget);
+
+        final signBtn = find.widgetWithText(
+          ElevatedButton,
+          'Biometric Air-Gap Sign',
+        );
+        await tester.ensureVisible(signBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(signBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('LATEST AIR-GAPPED SIGNATURE'), findsOneWidget);
+
+        // Converter tab
+        await tester.tap(find.text('Converter'));
+        await tester.pumpAndSettle();
+        expect(find.text('CONVERT FROM'), findsOneWidget);
+        expect(
+          find.text('ESTIMATED OUTPUT (NET OF 0.15% SPREAD)'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byTooltip('Swap Direction'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Cold-Storage Bridge renders cleanly on 800x360 landscape viewport with zero overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const AdaptiveScaffold(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final openBtn = find.widgetWithText(ElevatedButton, 'Open Bridge');
+        await tester.ensureVisible(openBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(openBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Cold-Storage Bridge'), findsOneWidget);
+        await tester.tap(find.text('Key & Sign'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Converter'));
+        await tester.pumpAndSettle();
+
         expect(tester.takeException(), isNull);
       },
     );

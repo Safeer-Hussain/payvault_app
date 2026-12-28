@@ -1,9 +1,11 @@
 import 'package:intl/intl.dart';
+import 'package:pay_vault/core/crypto/cold_storage_crypto_service.dart';
 import 'package:pay_vault/core/crypto/statement_seal_service.dart';
 import 'package:pay_vault/core/platform/biometric_bridge.dart';
 import 'package:pay_vault/core/utils/pdf_document_generator.dart';
 import 'package:pay_vault/data/models/ai_message_model.dart';
 import 'package:pay_vault/domain/entities/contact_entity.dart';
+import 'package:pay_vault/domain/entities/crypto_asset_entity.dart';
 import 'package:pay_vault/domain/entities/multisig_approval_entity.dart';
 import 'package:pay_vault/domain/entities/savings_vault_entity.dart';
 import 'package:pay_vault/domain/entities/statement_export_entity.dart';
@@ -12,6 +14,7 @@ import 'package:pay_vault/domain/entities/virtual_card_entity.dart';
 import 'package:pay_vault/domain/entities/wallet_entity.dart';
 import 'package:pay_vault/domain/repositories/ai_advisor_repository.dart';
 import 'package:pay_vault/domain/repositories/card_repository.dart';
+import 'package:pay_vault/domain/repositories/cold_storage_repository.dart';
 import 'package:pay_vault/domain/repositories/multisig_repository.dart';
 import 'package:pay_vault/domain/repositories/savings_vault_repository.dart';
 import 'package:pay_vault/domain/repositories/statement_repository.dart';
@@ -841,5 +844,180 @@ class FakeMultiSigRepository implements MultiSigRepository {
     );
     mockApprovals[idx] = updated;
     return updated;
+  }
+}
+
+class FakeColdStorageRepository implements ColdStorageRepository {
+  late List<CryptoAssetEntity> mockAssets;
+  late List<ColdStorageSignatureEntity> mockSignatures;
+  int _syncCount = 0;
+
+  FakeColdStorageRepository() {
+    final btcKey = ColdStorageCryptoService.derivePublicKey(
+      symbol: 'BTC',
+      derivationPath: "m/84'/0'/0'/0/0",
+    );
+    final ethKey = ColdStorageCryptoService.derivePublicKey(
+      symbol: 'ETH',
+      derivationPath: "m/44'/60'/0'/0/0",
+    );
+    final usdcKey = ColdStorageCryptoService.derivePublicKey(
+      symbol: 'USDC',
+      derivationPath: "m/44'/60'/0'/0/1",
+    );
+    const seedTs = 1700000000000;
+
+    mockAssets = [
+      CryptoAssetEntity(
+        id: 'cs_btc',
+        symbol: 'BTC',
+        name: 'Bitcoin',
+        network: 'Bitcoin Mainnet (SegWit)',
+        derivationPath: btcKey.derivationPath,
+        extendedPublicKey: btcKey.extendedPublicKey,
+        depositAddress: btcKey.depositAddress,
+        balance: 1.5,
+        priceUsd: 90000.0,
+        change24hPercent: 2.5,
+        lastSyncedAt: seedTs,
+      ),
+      CryptoAssetEntity(
+        id: 'cs_eth',
+        symbol: 'ETH',
+        name: 'Ethereum',
+        network: 'Ethereum Mainnet (ERC-20)',
+        derivationPath: ethKey.derivationPath,
+        extendedPublicKey: ethKey.extendedPublicKey,
+        depositAddress: ethKey.depositAddress,
+        balance: 10.0,
+        priceUsd: 3000.0,
+        change24hPercent: 1.2,
+        lastSyncedAt: seedTs,
+      ),
+      CryptoAssetEntity(
+        id: 'cs_usdc',
+        symbol: 'USDC',
+        name: 'USD Coin',
+        network: 'Ethereum / Base Reserve',
+        derivationPath: usdcKey.derivationPath,
+        extendedPublicKey: usdcKey.extendedPublicKey,
+        depositAddress: usdcKey.depositAddress,
+        balance: 25000.0,
+        priceUsd: 1.0,
+        change24hPercent: 0.01,
+        lastSyncedAt: seedTs,
+      ),
+    ];
+
+    final digest = ColdStorageCryptoService.computePayloadDigest(
+      'Seed cold vault attestation',
+    );
+    final signed = ColdStorageCryptoService.signAirGappedPayload(
+      assetSymbol: 'BTC',
+      derivationPath: btcKey.derivationPath,
+      publicKey: btcKey.extendedPublicKey,
+      payloadDigest: digest,
+      enclaveAuthToken: 'PV-SEED-TOKEN',
+      signedAtEpochMs: seedTs,
+    );
+
+    mockSignatures = [
+      ColdStorageSignatureEntity(
+        id: 'csig_seed',
+        assetSymbol: 'BTC',
+        derivationPath: btcKey.derivationPath,
+        publicKey: btcKey.extendedPublicKey,
+        payloadDigest: digest,
+        offlineSignature: signed.signature,
+        airGapQrPayload: signed.qrPayload,
+        signedAt: seedTs,
+        payloadType: SigningPayloadType.addressOwnership,
+        memo: 'Seed cold vault attestation',
+      ),
+    ];
+  }
+
+  @override
+  Future<List<CryptoAssetEntity>> getTrackedAssets() async {
+    return List.from(mockAssets);
+  }
+
+  @override
+  Future<List<CryptoAssetEntity>> syncReadOnlyBalances() async {
+    _syncCount++;
+    final factor = _syncCount.isOdd ? 1.01 : 0.99;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    mockAssets = mockAssets.map((a) {
+      return a.copyWith(
+        priceUsd: a.symbol == 'USDC'
+            ? 1.0
+            : double.parse((a.priceUsd * factor).toStringAsFixed(2)),
+        lastSyncedAt: nowMs,
+      );
+    }).toList();
+    return List.from(mockAssets);
+  }
+
+  @override
+  Future<CryptoAssetEntity> deriveNextPublicKey(String assetId) async {
+    final idx = mockAssets.indexWhere((a) => a.id == assetId);
+    if (idx == -1) {
+      throw Exception('Asset not found: $assetId');
+    }
+    final current = mockAssets[idx];
+    final nextPath = ColdStorageCryptoService.incrementDerivationPath(
+      current.derivationPath,
+    );
+    final key = ColdStorageCryptoService.derivePublicKey(
+      symbol: current.symbol,
+      derivationPath: nextPath,
+    );
+    final updated = current.copyWith(
+      derivationPath: key.derivationPath,
+      extendedPublicKey: key.extendedPublicKey,
+      depositAddress: key.depositAddress,
+      lastSyncedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    mockAssets[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<ColdStorageSignatureEntity> signPayloadOffline({
+    required String assetId,
+    required String payloadText,
+    required SigningPayloadType payloadType,
+    required String enclaveAuthToken,
+  }) async {
+    final asset = mockAssets.firstWhere((a) => a.id == assetId);
+    final digest = ColdStorageCryptoService.computePayloadDigest(payloadText);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final signed = ColdStorageCryptoService.signAirGappedPayload(
+      assetSymbol: asset.symbol,
+      derivationPath: asset.derivationPath,
+      publicKey: asset.extendedPublicKey,
+      payloadDigest: digest,
+      enclaveAuthToken: enclaveAuthToken,
+      signedAtEpochMs: nowMs,
+    );
+    final entity = ColdStorageSignatureEntity(
+      id: 'csig_${mockSignatures.length + 1}',
+      assetSymbol: asset.symbol,
+      derivationPath: asset.derivationPath,
+      publicKey: asset.extendedPublicKey,
+      payloadDigest: digest,
+      offlineSignature: signed.signature,
+      airGapQrPayload: signed.qrPayload,
+      signedAt: nowMs,
+      payloadType: payloadType,
+      memo: payloadText.trim(),
+    );
+    mockSignatures.insert(0, entity);
+    return entity;
+  }
+
+  @override
+  Future<List<ColdStorageSignatureEntity>> getSignatureHistory() async {
+    return List.from(mockSignatures);
   }
 }

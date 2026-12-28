@@ -9,6 +9,7 @@ import '../../data/repositories/vault_repository_impl.dart';
 import '../../data/repositories/card_repository_impl.dart';
 import '../../data/repositories/transfer_repository_impl.dart';
 import '../../data/repositories/ai_advisor_repository_impl.dart';
+import '../../data/repositories/cold_storage_repository_impl.dart';
 import '../../data/repositories/multisig_repository_impl.dart';
 import '../../data/repositories/savings_vault_repository_impl.dart';
 import '../../data/repositories/statement_repository_impl.dart';
@@ -17,10 +18,12 @@ import '../../domain/repositories/vault_repository.dart';
 import '../../domain/repositories/card_repository.dart';
 import '../../domain/repositories/transfer_repository.dart';
 import '../../domain/repositories/ai_advisor_repository.dart';
+import '../../domain/repositories/cold_storage_repository.dart';
 import '../../domain/repositories/multisig_repository.dart';
 import '../../domain/repositories/savings_vault_repository.dart';
 import '../../domain/repositories/statement_repository.dart';
 import '../../domain/repositories/subscription_repository.dart';
+import '../../presentation/vault/cold_storage_controller.dart';
 import '../../presentation/vault/vault_controller.dart';
 import '../../presentation/cards/card_studio_controller.dart';
 import '../../presentation/transfers/multisig_controller.dart';
@@ -53,6 +56,7 @@ Future<void> configureDependencies() async {
   final statementRepo = StatementRepositoryImpl();
   final subscriptionRepo = SubscriptionRepositoryImpl();
   final multiSigRepo = MultiSigRepositoryImpl();
+  final coldStorageRepo = ColdStorageRepositoryImpl();
 
   getIt.registerSingleton<VaultRepository>(vaultRepo);
   getIt.registerSingleton<CardRepository>(cardRepo);
@@ -62,6 +66,7 @@ Future<void> configureDependencies() async {
   getIt.registerSingleton<StatementRepository>(statementRepo);
   getIt.registerSingleton<SubscriptionRepository>(subscriptionRepo);
   getIt.registerSingleton<MultiSigRepository>(multiSigRepo);
+  getIt.registerSingleton<ColdStorageRepository>(coldStorageRepo);
 
   // 4. Controllers
   final themeController = Get.put(ThemeController(prefs), permanent: true);
@@ -72,6 +77,12 @@ Future<void> configureDependencies() async {
     permanent: true,
   );
   getIt.registerSingleton<VaultController>(vaultController);
+
+  final coldStorageController = Get.put(
+    ColdStorageController(coldStorageRepo, vaultRepo, biometricBridge),
+    permanent: true,
+  );
+  getIt.registerSingleton<ColdStorageController>(coldStorageController);
 
   final cardController = Get.put(
     CardStudioController(cardRepo, biometricBridge),

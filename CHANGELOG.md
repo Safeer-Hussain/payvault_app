@@ -5,6 +5,21 @@ All notable changes to the PayVault platform will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3+4] - 2026-12-28
+
+### Added
+- **Cryptocurrency Cold-Storage Bridge Simulator (Sprint 5)**:
+  - Read-only BTC, ETH, and USDC balance tracking bridge persisted offline in SQLite (`crypto_cold_assets` and `cold_storage_signatures` tables) via `ColdStorageRepositoryImpl`, keeping custody quantities immutable during oracle syncs.
+  - Deterministic hardware wallet public key derivation (`ColdStorageCryptoService`) supporting BIP path progression (`m/84'/0'/0'/0/n` for BTC and `m/44'/60'/0'/0/n` for ETH/USDC) and biometric-gated air-gapped offline signing (`PV-CSIG-...`) with JSON QR verification payloads.
+  - Bidirectional crypto-to-fiat and fiat-to-crypto conversion calculator covering BTC/ETH/USDC and all fiat vaults (USD, EUR, GBP, PKR, AED) with live cross-rates and transparent 0.15% bridge spread.
+  - Watch-only `ColdStorageBridgeCard` integrated into `VaultView` (portrait and 800x360dp landscape) and 3-tab `ColdStorageBridgeSheet` (**Balances**, **Key & Sign**, **Converter**) using `Theme.of(context).colorScheme` tokens exclusively.
+  - Unit and widget test coverage (`test/unit/cold_storage_bridge_test.dart`, `test/widget/adaptive_shell_test.dart`) passing 73/73 total tests.
+
+### Changed
+- Incremented application version from `1.0.2+3` to `1.0.3+4`.
+
+---
+
 ## [1.0.2+3] - 2026-12-13
 
 ### Added
